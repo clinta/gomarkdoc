@@ -24,6 +24,8 @@ Package lang provides constructs for defining golang language constructs and ext
 - [type Config](<#Config>)
   - [func NewConfig\(log logger.Logger, workDir string, pkgDir string, opts ...ConfigOption\) \(\*Config, error\)](<#NewConfig>)
   - [func \(c \*Config\) Inc\(step int\) \*Config](<#Config.Inc>)
+  - [func \(c \*Config\) LinkForImportSymbol\(importPath, symbol string\) \(string, bool\)](<#Config.LinkForImportSymbol>)
+  - [func \(c \*Config\) VersionForImportPath\(importPath string\) string](<#Config.VersionForImportPath>)
 - [type ConfigOption](<#ConfigOption>)
   - [func ConfigWithRepoOverrides\(overrides \*Repo\) ConfigOption](<#ConfigWithRepoOverrides>)
 - [type Doc](<#Doc>)
@@ -49,6 +51,8 @@ Package lang provides constructs for defining golang language constructs and ext
   - [func \(fn \*Func\) Doc\(\) \*Doc](<#Func.Doc>)
   - [func \(fn \*Func\) Examples\(\) \(examples \[\]\*Example\)](<#Func.Examples>)
   - [func \(fn \*Func\) Level\(\) int](<#Func.Level>)
+  - [func \(fn \*Func\) LinkPackageSymbols\(\) bool](<#Func.LinkPackageSymbols>)
+  - [func \(fn \*Func\) LinkedSignature\(\) \(string, error\)](<#Func.LinkedSignature>)
   - [func \(fn \*Func\) Location\(\) Location](<#Func.Location>)
   - [func \(fn \*Func\) Name\(\) string](<#Func.Name>)
   - [func \(fn \*Func\) Receiver\(\) string](<#Func.Receiver>)
@@ -84,6 +88,7 @@ Package lang provides constructs for defining golang language constructs and ext
   - [func \(pkg \*Package\) Types\(\) \(types \[\]\*Type\)](<#Package.Types>)
   - [func \(pkg \*Package\) Vars\(\) \(vars \[\]\*Value\)](<#Package.Vars>)
 - [type PackageOption](<#PackageOption>)
+  - [func PackageWithDeclarationPackageLinks\(enabled bool, generatedPackageFiles map\[string\]string, outputFile string\) PackageOption](<#PackageWithDeclarationPackageLinks>)
   - [func PackageWithRepositoryOverrides\(repo \*Repo\) PackageOption](<#PackageWithRepositoryOverrides>)
   - [func PackageWithUnexportedIncluded\(\) PackageOption](<#PackageWithUnexportedIncluded>)
 - [type PackageOptions](<#PackageOptions>)
@@ -108,6 +113,8 @@ Package lang provides constructs for defining golang language constructs and ext
   - [func \(typ \*Type\) Examples\(\) \(examples \[\]\*Example\)](<#Type.Examples>)
   - [func \(typ \*Type\) Funcs\(\) \[\]\*Func](<#Type.Funcs>)
   - [func \(typ \*Type\) Level\(\) int](<#Type.Level>)
+  - [func \(typ \*Type\) LinkPackageSymbols\(\) bool](<#Type.LinkPackageSymbols>)
+  - [func \(typ \*Type\) LinkedDecl\(\) \(string, error\)](<#Type.LinkedDecl>)
   - [func \(typ \*Type\) Location\(\) Location](<#Type.Location>)
   - [func \(typ \*Type\) Methods\(\) \[\]\*Func](<#Type.Methods>)
   - [func \(typ \*Type\) Name\(\) string](<#Type.Name>)
@@ -120,6 +127,8 @@ Package lang provides constructs for defining golang language constructs and ext
   - [func \(v \*Value\) Decl\(\) \(string, error\)](<#Value.Decl>)
   - [func \(v \*Value\) Doc\(\) \*Doc](<#Value.Doc>)
   - [func \(v \*Value\) Level\(\) int](<#Value.Level>)
+  - [func \(v \*Value\) LinkPackageSymbols\(\) bool](<#Value.LinkPackageSymbols>)
+  - [func \(v \*Value\) LinkedDecl\(\) \(string, error\)](<#Value.LinkedDecl>)
   - [func \(v \*Value\) Location\(\) Location](<#Value.Location>)
   - [func \(v \*Value\) Summary\(\) string](<#Value.Summary>)
 
@@ -244,7 +253,7 @@ const (
 ```
 
 <a name="Config"></a>
-## type [Config](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L25-L35>)
+## type [Config](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L29-L51>)
 
 Config defines contextual information used to resolve documentation for a construct.
 
@@ -257,13 +266,25 @@ type Config struct {
     PkgDir  string
     WorkDir string
     Symbols map[string]Symbol
-    Pkg     *doc.Package
-    Log     logger.Logger
+    // ModuleVersions holds the selected versions for modules keyed by module
+    // import path (e.g. golang.org/x/crypto -> v0.10.0).
+    ModuleVersions map[string]string
+    // Toolchain holds the configured toolchain from go.mod if present.
+    Toolchain string
+    // LinkPackageSymbols enables link rendering in declarations/signatures.
+    LinkPackageSymbols bool
+    // GeneratedPackageFiles maps import paths to output file paths for
+    // generated documentation.
+    GeneratedPackageFiles map[string]string
+    // OutputFile is the output file for the current package.
+    OutputFile string
+    Pkg        *doc.Package
+    Log        logger.Logger
 }
 ```
 
 <a name="NewConfig"></a>
-### func [NewConfig](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L69>)
+### func [NewConfig](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L85>)
 
 ```go
 func NewConfig(log logger.Logger, workDir string, pkgDir string, opts ...ConfigOption) (*Config, error)
@@ -272,7 +293,7 @@ func NewConfig(log logger.Logger, workDir string, pkgDir string, opts ...ConfigO
 NewConfig generates a Config for the provided package directory. It will resolve the filepath and attempt to determine the repository containing the directory. If no repository is found, the Repo field will be set to nil. An error is returned if the provided directory is invalid.
 
 <a name="Config.Inc"></a>
-### func \(\*Config\) [Inc](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L124>)
+### func \(\*Config\) [Inc](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L148>)
 
 ```go
 func (c *Config) Inc(step int) *Config
@@ -280,8 +301,26 @@ func (c *Config) Inc(step int) *Config
 
 Inc copies the Config and increments the level by the provided step.
 
+<a name="Config.LinkForImportSymbol"></a>
+### func \(\*Config\) [LinkForImportSymbol](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L196>)
+
+```go
+func (c *Config) LinkForImportSymbol(importPath, symbol string) (string, bool)
+```
+
+LinkForImportSymbol resolves a URL for a symbol in another package.
+
+<a name="Config.VersionForImportPath"></a>
+### func \(\*Config\) [VersionForImportPath](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L167>)
+
+```go
+func (c *Config) VersionForImportPath(importPath string) string
+```
+
+
+
 <a name="ConfigOption"></a>
-## type [ConfigOption](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L62>)
+## type [ConfigOption](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L78>)
 
 ConfigOption modifies the Config generated by NewConfig.
 
@@ -290,7 +329,7 @@ type ConfigOption func(c *Config) error
 ```
 
 <a name="ConfigWithRepoOverrides"></a>
-### func [ConfigWithRepoOverrides](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L140>)
+### func [ConfigWithRepoOverrides](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L393>)
 
 ```go
 func ConfigWithRepoOverrides(overrides *Repo) ConfigOption
@@ -480,7 +519,7 @@ func NewFunc(cfg *Config, doc *doc.Func, examples []*doc.Example) *Func
 NewFunc creates a new Func from the corresponding documentation construct from the standard library, the related token.FileSet for the package and the list of examples for the package.
 
 <a name="Func.Anchor"></a>
-### func \(\*Func\) [Anchor](<https://github.com/princjef/gomarkdoc/blob/master/lang/func.go#L107>)
+### func \(\*Func\) [Anchor](<https://github.com/princjef/gomarkdoc/blob/master/lang/func.go#L124>)
 
 ```go
 func (fn *Func) Anchor() string
@@ -498,7 +537,7 @@ func (fn *Func) Doc() *Doc
 Doc provides the structured contents of the documentation comment for the function.
 
 <a name="Func.Examples"></a>
-### func \(\*Func\) [Examples](<https://github.com/princjef/gomarkdoc/blob/master/lang/func.go#L79>)
+### func \(\*Func\) [Examples](<https://github.com/princjef/gomarkdoc/blob/master/lang/func.go#L96>)
 
 ```go
 func (fn *Func) Examples() (examples []*Example)
@@ -514,6 +553,24 @@ func (fn *Func) Level() int
 ```
 
 Level provides the default level at which headers for the func should be rendered in the final documentation.
+
+<a name="Func.LinkPackageSymbols"></a>
+### func \(\*Func\) [LinkPackageSymbols](<https://github.com/princjef/gomarkdoc/blob/master/lang/func.go#L78>)
+
+```go
+func (fn *Func) LinkPackageSymbols() bool
+```
+
+LinkPackageSymbols identifies whether signature link rendering is enabled.
+
+<a name="Func.LinkedSignature"></a>
+### func \(\*Func\) [LinkedSignature](<https://github.com/princjef/gomarkdoc/blob/master/lang/func.go#L84>)
+
+```go
+func (fn *Func) LinkedSignature() (string, error)
+```
+
+LinkedSignature provides an HTML code block representation of the function signature with package symbol links when enabled.
 
 <a name="Func.Location"></a>
 ### func \(\*Func\) [Location](<https://github.com/princjef/gomarkdoc/blob/master/lang/func.go#L54>)
@@ -676,7 +733,7 @@ func (l *List) Items() []*Item
 Items returns the slice of items in the list.
 
 <a name="Location"></a>
-## type [Location](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L47-L53>)
+## type [Location](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L63-L69>)
 
 Location holds information for identifying a position within a file and repository, if present.
 
@@ -691,7 +748,7 @@ type Location struct {
 ```
 
 <a name="NewLocation"></a>
-### func [NewLocation](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L361>)
+### func [NewLocation](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L614>)
 
 ```go
 func NewLocation(cfg *Config, node ast.Node) Location
@@ -711,7 +768,7 @@ type Package struct {
 ```
 
 <a name="NewPackage"></a>
-### func [NewPackage](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L44>)
+### func [NewPackage](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L47>)
 
 ```go
 func NewPackage(cfg *Config, examples []*doc.Example) *Package
@@ -720,7 +777,7 @@ func NewPackage(cfg *Config, examples []*doc.Example) *Package
 NewPackage creates a representation of a package's documentation from the raw documentation constructs provided by the standard library. This is only recommended for advanced scenarios. Most consumers will find it easier to use NewPackageFromBuild instead.
 
 <a name="NewPackageFromBuild"></a>
-### func [NewPackageFromBuild](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L51>)
+### func [NewPackageFromBuild](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L54>)
 
 ```go
 func NewPackageFromBuild(log logger.Logger, pkg *build.Package, opts ...PackageOption) (*Package, error)
@@ -729,7 +786,7 @@ func NewPackageFromBuild(log logger.Logger, pkg *build.Package, opts ...PackageO
 NewPackageFromBuild creates a representation of a package's documentation from the build metadata for that package. It can be configured using the provided options.
 
 <a name="Package.Consts"></a>
-### func \(\*Package\) [Consts](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L154>)
+### func \(\*Package\) [Consts](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L172>)
 
 ```go
 func (pkg *Package) Consts() (consts []*Value)
@@ -738,7 +795,7 @@ func (pkg *Package) Consts() (consts []*Value)
 Consts lists the top\-level constants provided by the package.
 
 <a name="Package.Dir"></a>
-### func \(\*Package\) [Dir](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L109>)
+### func \(\*Package\) [Dir](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L127>)
 
 ```go
 func (pkg *Package) Dir() string
@@ -747,7 +804,7 @@ func (pkg *Package) Dir() string
 Dir provides the name of the full directory in which the package is located.
 
 <a name="Package.Dirname"></a>
-### func \(\*Package\) [Dirname](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L115>)
+### func \(\*Package\) [Dirname](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L133>)
 
 ```go
 func (pkg *Package) Dirname() string
@@ -756,7 +813,7 @@ func (pkg *Package) Dirname() string
 Dirname provides the name of the leaf directory in which the package is located.
 
 <a name="Package.Doc"></a>
-### func \(\*Package\) [Doc](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L148>)
+### func \(\*Package\) [Doc](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L166>)
 
 ```go
 func (pkg *Package) Doc() *Doc
@@ -765,7 +822,7 @@ func (pkg *Package) Doc() *Doc
 Doc provides the structured contents of the documentation comment for the package.
 
 <a name="Package.Examples"></a>
-### func \(\*Package\) [Examples](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L192>)
+### func \(\*Package\) [Examples](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L210>)
 
 ```go
 func (pkg *Package) Examples() (examples []*Example)
@@ -774,7 +831,7 @@ func (pkg *Package) Examples() (examples []*Example)
 Examples provides the package\-level examples that have been defined. This does not include examples that are associated with symbols contained within the package.
 
 <a name="Package.Funcs"></a>
-### func \(\*Package\) [Funcs](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L172>)
+### func \(\*Package\) [Funcs](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L190>)
 
 ```go
 func (pkg *Package) Funcs() (funcs []*Func)
@@ -783,7 +840,7 @@ func (pkg *Package) Funcs() (funcs []*Func)
 Funcs lists the top\-level functions provided by the package.
 
 <a name="Package.Import"></a>
-### func \(\*Package\) [Import](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L129>)
+### func \(\*Package\) [Import](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L147>)
 
 ```go
 func (pkg *Package) Import() string
@@ -792,7 +849,7 @@ func (pkg *Package) Import() string
 Import provides the raw text for the import declaration that is used to import code from the package. If your package's documentation is generated from a local path and does not use Go Modules, this will typically print \`import "."\`.
 
 <a name="Package.ImportPath"></a>
-### func \(\*Package\) [ImportPath](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L136>)
+### func \(\*Package\) [ImportPath](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L154>)
 
 ```go
 func (pkg *Package) ImportPath() string
@@ -801,7 +858,7 @@ func (pkg *Package) ImportPath() string
 ImportPath provides the identifier used for the package when installing or importing the package. If your package's documentation is generated from a local path and does not use Go Modules, this will typically print \`.\`.
 
 <a name="Package.Level"></a>
-### func \(\*Package\) [Level](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L104>)
+### func \(\*Package\) [Level](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L122>)
 
 ```go
 func (pkg *Package) Level() int
@@ -810,7 +867,7 @@ func (pkg *Package) Level() int
 Level provides the default level that headers for the package's root documentation should be rendered.
 
 <a name="Package.Name"></a>
-### func \(\*Package\) [Name](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L121>)
+### func \(\*Package\) [Name](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L139>)
 
 ```go
 func (pkg *Package) Name() string
@@ -819,7 +876,7 @@ func (pkg *Package) Name() string
 Name provides the name of the package as it would be seen from another package importing it.
 
 <a name="Package.Summary"></a>
-### func \(\*Package\) [Summary](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L142>)
+### func \(\*Package\) [Summary](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L160>)
 
 ```go
 func (pkg *Package) Summary() string
@@ -828,7 +885,7 @@ func (pkg *Package) Summary() string
 Summary provides the one\-sentence summary of the package's documentation comment.
 
 <a name="Package.Types"></a>
-### func \(\*Package\) [Types](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L181>)
+### func \(\*Package\) [Types](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L199>)
 
 ```go
 func (pkg *Package) Types() (types []*Type)
@@ -837,7 +894,7 @@ func (pkg *Package) Types() (types []*Type)
 Types lists the top\-level types provided by the package.
 
 <a name="Package.Vars"></a>
-### func \(\*Package\) [Vars](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L163>)
+### func \(\*Package\) [Vars](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L181>)
 
 ```go
 func (pkg *Package) Vars() (vars []*Value)
@@ -846,7 +903,7 @@ func (pkg *Package) Vars() (vars []*Value)
 Vars lists the top\-level variables provided by the package.
 
 <a name="PackageOption"></a>
-## type [PackageOption](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L37>)
+## type [PackageOption](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L40>)
 
 PackageOption configures one or more options for the package.
 
@@ -854,8 +911,17 @@ PackageOption configures one or more options for the package.
 type PackageOption func(opts *PackageOptions) error
 ```
 
+<a name="PackageWithDeclarationPackageLinks"></a>
+### func [PackageWithDeclarationPackageLinks](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L111>)
+
+```go
+func PackageWithDeclarationPackageLinks(enabled bool, generatedPackageFiles map[string]string, outputFile string) PackageOption
+```
+
+PackageWithDeclarationPackageLinks enables links in declarations and signatures and configures internal package output locations.
+
 <a name="PackageWithRepositoryOverrides"></a>
-### func [PackageWithRepositoryOverrides](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L95>)
+### func [PackageWithRepositoryOverrides](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L102>)
 
 ```go
 func PackageWithRepositoryOverrides(repo *Repo) PackageOption
@@ -864,7 +930,7 @@ func PackageWithRepositoryOverrides(repo *Repo) PackageOption
 PackageWithRepositoryOverrides can be used along with the NewPackageFromBuild function to define manual overrides to the automatic repository detection logic.
 
 <a name="PackageWithUnexportedIncluded"></a>
-### func [PackageWithUnexportedIncluded](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L85>)
+### func [PackageWithUnexportedIncluded](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L92>)
 
 ```go
 func PackageWithUnexportedIncluded() PackageOption
@@ -873,7 +939,7 @@ func PackageWithUnexportedIncluded() PackageOption
 PackageWithUnexportedIncluded can be used along with the NewPackageFromBuild function to specify that all symbols, including unexported ones, should be included in the documentation for the package.
 
 <a name="PackageOptions"></a>
-## type [PackageOptions](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L31-L34>)
+## type [PackageOptions](<https://github.com/princjef/gomarkdoc/blob/master/lang/package.go#L31-L37>)
 
 PackageOptions holds options related to the configuration of the package and its documentation on creation.
 
@@ -884,7 +950,7 @@ type PackageOptions struct {
 ```
 
 <a name="Position"></a>
-## type [Position](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L56-L59>)
+## type [Position](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L72-L75>)
 
 Position represents a line and column number within a file.
 
@@ -896,7 +962,7 @@ type Position struct {
 ```
 
 <a name="Repo"></a>
-## type [Repo](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L39-L43>)
+## type [Repo](<https://github.com/princjef/gomarkdoc/blob/master/lang/config.go#L55-L59>)
 
 Repo represents information about a repository relevant to documentation generation.
 
@@ -909,7 +975,7 @@ type Repo struct {
 ```
 
 <a name="Span"></a>
-## type [Span](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L13-L18>)
+## type [Span](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L14-L19>)
 
 Span defines a single text span in a block for documentation of a symbol or package.
 
@@ -920,7 +986,7 @@ type Span struct {
 ```
 
 <a name="NewSpan"></a>
-### func [NewSpan](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L41>)
+### func [NewSpan](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L42>)
 
 ```go
 func NewSpan(cfg *Config, kind SpanKind, text string, url string) *Span
@@ -929,7 +995,7 @@ func NewSpan(cfg *Config, kind SpanKind, text string, url string) *Span
 NewSpan creates a new span.
 
 <a name="ParseSpans"></a>
-### func [ParseSpans](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L61>)
+### func [ParseSpans](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L62>)
 
 ```go
 func ParseSpans(cfg *Config, texts []comment.Text) []*Span
@@ -938,7 +1004,7 @@ func ParseSpans(cfg *Config, texts []comment.Text) []*Span
 ParseSpans turns a set of \*comment.Text entries into a slice of spans.
 
 <a name="Span.Kind"></a>
-### func \(\*Span\) [Kind](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L46>)
+### func \(\*Span\) [Kind](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L47>)
 
 ```go
 func (s *Span) Kind() SpanKind
@@ -947,7 +1013,7 @@ func (s *Span) Kind() SpanKind
 Kind provides the kind of data that this span represents.
 
 <a name="Span.Text"></a>
-### func \(\*Span\) [Text](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L51>)
+### func \(\*Span\) [Text](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L52>)
 
 ```go
 func (s *Span) Text() string
@@ -956,7 +1022,7 @@ func (s *Span) Text() string
 Text provides the raw text for the span.
 
 <a name="Span.URL"></a>
-### func \(\*Span\) [URL](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L56>)
+### func \(\*Span\) [URL](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L57>)
 
 ```go
 func (s *Span) URL() string
@@ -965,7 +1031,7 @@ func (s *Span) URL() string
 URL provides the url associated with the span, if any.
 
 <a name="SpanKind"></a>
-## type [SpanKind](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L22>)
+## type [SpanKind](<https://github.com/princjef/gomarkdoc/blob/master/lang/span.go#L23>)
 
 SpanKind identifies the type of span element represented by the corresponding Span.
 
@@ -1062,7 +1128,7 @@ func NewType(cfg *Config, doc *doc.Type, examples []*doc.Example) *Type
 NewType creates a Type from the raw documentation representation of the type, the token.FileSet for the package's files and the full list of examples from the containing package.
 
 <a name="Type.Anchor"></a>
-### func \(\*Type\) [Anchor](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L140>)
+### func \(\*Type\) [Anchor](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L157>)
 
 ```go
 func (typ *Type) Anchor() string
@@ -1071,7 +1137,7 @@ func (typ *Type) Anchor() string
 Anchor produces anchor text for the type.
 
 <a name="Type.Consts"></a>
-### func \(\*Type\) [Consts](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L120>)
+### func \(\*Type\) [Consts](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L137>)
 
 ```go
 func (typ *Type) Consts() []*Value
@@ -1098,7 +1164,7 @@ func (typ *Type) Doc() *Doc
 Doc provides the structured contents of the documentation comment for the type.
 
 <a name="Type.Examples"></a>
-### func \(\*Type\) [Examples](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L66>)
+### func \(\*Type\) [Examples](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L83>)
 
 ```go
 func (typ *Type) Examples() (examples []*Example)
@@ -1107,7 +1173,7 @@ func (typ *Type) Examples() (examples []*Example)
 Examples lists the examples pertaining to the type from the set provided on initialization.
 
 <a name="Type.Funcs"></a>
-### func \(\*Type\) [Funcs](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L100>)
+### func \(\*Type\) [Funcs](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L117>)
 
 ```go
 func (typ *Type) Funcs() []*Func
@@ -1124,6 +1190,24 @@ func (typ *Type) Level() int
 
 Level provides the default level that headers for the type should be rendered.
 
+<a name="Type.LinkPackageSymbols"></a>
+### func \(\*Type\) [LinkPackageSymbols](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L65>)
+
+```go
+func (typ *Type) LinkPackageSymbols() bool
+```
+
+LinkPackageSymbols identifies whether declaration link rendering is enabled.
+
+<a name="Type.LinkedDecl"></a>
+### func \(\*Type\) [LinkedDecl](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L71>)
+
+```go
+func (typ *Type) LinkedDecl() (string, error)
+```
+
+LinkedDecl provides an HTML code block representation of the type declaration with package symbol links when enabled.
+
 <a name="Type.Location"></a>
 ### func \(\*Type\) [Location](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L42>)
 
@@ -1134,7 +1218,7 @@ func (typ *Type) Location() Location
 Location returns a representation of the node's location in a file within a repository.
 
 <a name="Type.Methods"></a>
-### func \(\*Type\) [Methods](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L110>)
+### func \(\*Type\) [Methods](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L127>)
 
 ```go
 func (typ *Type) Methods() []*Func
@@ -1170,7 +1254,7 @@ func (typ *Type) Title() string
 Title provides a formatted name suitable for use in a header identifying the type.
 
 <a name="Type.Vars"></a>
-### func \(\*Type\) [Vars](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L130>)
+### func \(\*Type\) [Vars](<https://github.com/princjef/gomarkdoc/blob/master/lang/type.go#L147>)
 
 ```go
 func (typ *Type) Vars() []*Value
@@ -1199,7 +1283,7 @@ func NewValue(cfg *Config, doc *doc.Value) *Value
 NewValue creates a new Value from the raw const or var documentation and the token.FileSet of files for the containing package.
 
 <a name="Value.Anchor"></a>
-### func \(\*Value\) [Anchor](<https://github.com/princjef/gomarkdoc/blob/master/lang/value.go#L50>)
+### func \(\*Value\) [Anchor](<https://github.com/princjef/gomarkdoc/blob/master/lang/value.go#L67>)
 
 ```go
 func (v *Value) Anchor() string
@@ -1233,6 +1317,24 @@ func (v *Value) Level() int
 ```
 
 Level provides the default level that headers for the value should be rendered.
+
+<a name="Value.LinkPackageSymbols"></a>
+### func \(\*Value\) [LinkPackageSymbols](<https://github.com/princjef/gomarkdoc/blob/master/lang/value.go#L50>)
+
+```go
+func (v *Value) LinkPackageSymbols() bool
+```
+
+LinkPackageSymbols identifies whether declaration link rendering is enabled.
+
+<a name="Value.LinkedDecl"></a>
+### func \(\*Value\) [LinkedDecl](<https://github.com/princjef/gomarkdoc/blob/master/lang/value.go#L56>)
+
+```go
+func (v *Value) LinkedDecl() (string, error)
+```
+
+LinkedDecl provides an HTML code block representation of the value declaration with package symbol links when enabled.
 
 <a name="Value.Location"></a>
 ### func \(\*Value\) [Location](<https://github.com/princjef/gomarkdoc/blob/master/lang/value.go#L27>)

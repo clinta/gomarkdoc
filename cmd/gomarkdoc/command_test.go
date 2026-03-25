@@ -336,6 +336,35 @@ func TestCommand_embed_check(t *testing.T) {
 	is.NoErr(err) // Should pass
 }
 
+func TestCommand_linkPackageSymbols(t *testing.T) {
+	is := is.New(t)
+
+	err := os.Chdir(filepath.Join(wd, "../../testData"))
+	is.NoErr(err)
+
+	os.Args = []string{
+		"gomarkdoc", "./links/...",
+		"--link-package-symbols",
+		"-o", "{{.Dir}}/README-github-test.md",
+		"--format", "github",
+		"--repository.url", "https://github.com/princjef/gomarkdoc",
+		"--repository.default-branch", "master",
+		"--repository.path", "/testData/",
+	}
+	cleanup(t, "links")
+	cleanup(t, "links/dep")
+
+	main()
+
+	data, err := os.ReadFile("./links/README-github-test.md")
+	is.NoErr(err)
+
+	text := string(data)
+	is.True(strings.Contains(text, "<pre><code>"))
+	is.True(strings.Contains(text, `<a href="https://pkg.go.dev/io#Reader">io.Reader</a>`))
+	is.True(strings.Contains(text, `<a href="dep/README-github-test.md#Type">dep.Type</a>`))
+}
+
 func TestCompare(t *testing.T) {
 	tests := []struct {
 		b1, b2 []byte

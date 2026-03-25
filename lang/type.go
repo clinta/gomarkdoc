@@ -61,6 +61,23 @@ func (typ *Type) Decl() (string, error) {
 	return printNode(typ.doc.Decl, typ.cfg.FileSet)
 }
 
+// LinkPackageSymbols identifies whether declaration link rendering is enabled.
+func (typ *Type) LinkPackageSymbols() bool {
+	return typ.cfg.LinkPackageSymbols
+}
+
+// LinkedDecl provides an HTML code block representation of the type
+// declaration with package symbol links when enabled.
+func (typ *Type) LinkedDecl() (string, error) {
+	decl, err := typ.Decl()
+	if err != nil {
+		return "", err
+	}
+
+	imports := importsForNode(typ.cfg, typ.doc.Decl)
+	return linkedCodeBlock(typ.cfg, decl, imports), nil
+}
+
 // Examples lists the examples pertaining to the type from the set provided on
 // initialization.
 func (typ *Type) Examples() (examples []*Example) {

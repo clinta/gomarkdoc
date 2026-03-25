@@ -5,7 +5,11 @@
 {{- end -}}
 {{- spacer -}}
 
-{{- codeBlock "go" .Signature -}}
+{{- if .LinkPackageSymbols -}}
+	{{- .LinkedSignature -}}
+{{- else -}}
+	{{- codeBlock "go" .Signature -}}
+{{- end -}}
 {{- spacer -}}
 
 {{- template "doc" .Doc -}}
@@ -18,4 +22,3 @@
 		{{- if (not .Last) -}}{{- spacer -}}{{- end -}}
 	{{- end -}}
 {{- end -}}
-

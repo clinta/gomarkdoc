@@ -29,8 +29,11 @@ type (
 	// PackageOptions holds options related to the configuration of the package
 	// and its documentation on creation.
 	PackageOptions struct {
-		includeUnexported   bool
-		repositoryOverrides *Repo
+		includeUnexported     bool
+		repositoryOverrides   *Repo
+		linkPackageSymbols    bool
+		generatedPackageFiles map[string]string
+		outputFile            string
 	}
 
 	// PackageOption configures one or more options for the package.
@@ -66,6 +69,10 @@ func NewPackageFromBuild(log logger.Logger, pkg *build.Package, opts ...PackageO
 		return nil, err
 	}
 
+	cfg.LinkPackageSymbols = options.linkPackageSymbols
+	cfg.GeneratedPackageFiles = options.generatedPackageFiles
+	cfg.OutputFile = options.outputFile
+
 	cfg.Pkg, err = getDocPkg(pkg, cfg.FileSet, options.includeUnexported)
 	if err != nil {
 		return nil, err
@@ -95,6 +102,17 @@ func PackageWithUnexportedIncluded() PackageOption {
 func PackageWithRepositoryOverrides(repo *Repo) PackageOption {
 	return func(opts *PackageOptions) error {
 		opts.repositoryOverrides = repo
+		return nil
+	}
+}
+
+// PackageWithDeclarationPackageLinks enables links in declarations and
+// signatures and configures internal package output locations.
+func PackageWithDeclarationPackageLinks(enabled bool, generatedPackageFiles map[string]string, outputFile string) PackageOption {
+	return func(opts *PackageOptions) error {
+		opts.linkPackageSymbols = enabled
+		opts.generatedPackageFiles = generatedPackageFiles
+		opts.outputFile = outputFile
 		return nil
 	}
 }

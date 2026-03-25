@@ -39,8 +39,15 @@ type (
 		ModuleVersions map[string]string
 		// Toolchain holds the configured toolchain from go.mod if present.
 		Toolchain string
-		Pkg       *doc.Package
-		Log       logger.Logger
+		// LinkPackageSymbols enables link rendering in declarations/signatures.
+		LinkPackageSymbols bool
+		// GeneratedPackageFiles maps import paths to output file paths for
+		// generated documentation.
+		GeneratedPackageFiles map[string]string
+		// OutputFile is the output file for the current package.
+		OutputFile string
+		Pkg        *doc.Package
+		Log        logger.Logger
 	}
 
 	// Repo represents information about a repository relevant to documentation
@@ -140,17 +147,20 @@ func NewConfig(log logger.Logger, workDir string, pkgDir string, opts ...ConfigO
 // Inc copies the Config and increments the level by the provided step.
 func (c *Config) Inc(step int) *Config {
 	return &Config{
-		FileSet:        c.FileSet,
-		Files:          c.Files,
-		Level:          c.Level + step,
-		PkgDir:         c.PkgDir,
-		WorkDir:        c.WorkDir,
-		Repo:           c.Repo,
-		Symbols:        c.Symbols,
-		ModuleVersions: c.ModuleVersions,
-		Toolchain:      c.Toolchain,
-		Pkg:            c.Pkg,
-		Log:            c.Log,
+		FileSet:               c.FileSet,
+		Files:                 c.Files,
+		Level:                 c.Level + step,
+		PkgDir:                c.PkgDir,
+		WorkDir:               c.WorkDir,
+		Repo:                  c.Repo,
+		Symbols:               c.Symbols,
+		ModuleVersions:        c.ModuleVersions,
+		Toolchain:             c.Toolchain,
+		LinkPackageSymbols:    c.LinkPackageSymbols,
+		GeneratedPackageFiles: c.GeneratedPackageFiles,
+		OutputFile:            c.OutputFile,
+		Pkg:                   c.Pkg,
+		Log:                   c.Log,
 	}
 }
 
@@ -180,6 +190,47 @@ func (c *Config) VersionForImportPath(importPath string) string {
 	}
 
 	return bestVersion
+}
+
+// LinkForImportSymbol resolves a URL for a symbol in another package.
+func (c *Config) LinkForImportSymbol(importPath, symbol string) (string, bool) {
+	if importPath == "" || symbol == "" {
+		return "", false
+	}
+
+	if output, ok := c.GeneratedPackageFiles[importPath]; ok {
+		suffix := fmt.Sprintf("#%s", symbol)
+
+		if output == c.OutputFile {
+			return suffix, true
+		}
+
+		if c.OutputFile == "" {
+			if output == "" {
+				return suffix, true
+			}
+
+			return output + suffix, true
+		}
+
+		if output == "" {
+			return suffix, true
+		}
+
+		rel, err := filepath.Rel(filepath.Dir(c.OutputFile), output)
+		if err != nil {
+			return "", false
+		}
+
+		return filepath.ToSlash(rel) + suffix, true
+	}
+
+	base := fmt.Sprintf("https://pkg.go.dev/%s", importPath)
+	if version := c.VersionForImportPath(importPath); version != "" {
+		base = fmt.Sprintf("%s@%s", base, version)
+	}
+
+	return fmt.Sprintf("%s#%s", base, symbol), true
 }
 
 type goListModule struct {

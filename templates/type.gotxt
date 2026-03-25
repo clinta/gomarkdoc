@@ -4,7 +4,11 @@
 {{- template "doc" .Doc -}}
 {{- spacer -}}
 
-{{- codeBlock "go" .Decl -}}
+{{- if .LinkPackageSymbols -}}
+	{{- .LinkedDecl -}}
+{{- else -}}
+	{{- codeBlock "go" .Decl -}}
+{{- end -}}
 
 {{- if len .Consts -}}
 	{{- spacer -}}
@@ -50,4 +54,3 @@
 		{{- if (not .Last) -}}{{- spacer -}}{{- end -}}
 	{{- end -}}
 {{- end -}}
-

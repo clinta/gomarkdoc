@@ -46,6 +46,23 @@ func (v *Value) Decl() (string, error) {
 	return printNode(v.doc.Decl, v.cfg.FileSet)
 }
 
+// LinkPackageSymbols identifies whether declaration link rendering is enabled.
+func (v *Value) LinkPackageSymbols() bool {
+	return v.cfg.LinkPackageSymbols
+}
+
+// LinkedDecl provides an HTML code block representation of the value
+// declaration with package symbol links when enabled.
+func (v *Value) LinkedDecl() (string, error) {
+	decl, err := v.Decl()
+	if err != nil {
+		return "", err
+	}
+
+	imports := importsForNode(v.cfg, v.doc.Decl)
+	return linkedCodeBlock(v.cfg, decl, imports), nil
+}
+
 // Anchor produces anchor text for the value.
 func (v *Value) Anchor() string {
 	var kind SymbolKind

@@ -2,5 +2,8 @@
 {{- template "doc" .Doc -}}
 {{- spacer -}}
 
-{{- codeBlock "go" .Decl -}}
-
+{{- if .LinkPackageSymbols -}}
+	{{- .LinkedDecl -}}
+{{- else -}}
+	{{- codeBlock "go" .Decl -}}
+{{- end -}}

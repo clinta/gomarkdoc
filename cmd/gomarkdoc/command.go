@@ -57,6 +57,7 @@ type commandOptions struct {
 	templateFileOverrides map[string]string
 	verbosity             int
 	includeUnexported     bool
+	linkPackageSymbols    bool
 	check                 bool
 	embed                 bool
 	version               bool
@@ -86,6 +87,7 @@ func buildCommand() *cobra.Command {
 
 			// Load configuration from viper
 			opts.includeUnexported = viper.GetBool("includeUnexported")
+			opts.linkPackageSymbols = viper.GetBool("linkPackageSymbols")
 			opts.output = viper.GetString("output")
 			opts.check = viper.GetBool("check")
 			opts.embed = viper.GetBool("embed")
@@ -127,6 +129,12 @@ func buildCommand() *cobra.Command {
 		"u",
 		false,
 		"Output documentation for unexported symbols, methods and fields in addition to exported ones.",
+	)
+	command.Flags().BoolVar(
+		&opts.linkPackageSymbols,
+		"link-package-symbols",
+		false,
+		"Render package-qualified symbols in declarations/signatures as links using HTML code blocks.",
 	)
 	command.Flags().StringVarP(
 		&opts.output,
@@ -238,6 +246,7 @@ func buildCommand() *cobra.Command {
 
 	// We ignore the errors here because they only happen if the specified flag doesn't exist
 	_ = viper.BindPFlag("includeUnexported", command.Flags().Lookup("include-unexported"))
+	_ = viper.BindPFlag("linkPackageSymbols", command.Flags().Lookup("link-package-symbols"))
 	_ = viper.BindPFlag("output", command.Flags().Lookup("output"))
 	_ = viper.BindPFlag("check", command.Flags().Lookup("check"))
 	_ = viper.BindPFlag("embed", command.Flags().Lookup("embed"))
@@ -416,6 +425,8 @@ func resolveFooter(opts commandOptions) (string, error) {
 }
 
 func loadPackages(specs []*PackageSpec, opts commandOptions) error {
+	generatedPackageFiles := map[string]string{}
+
 	for _, spec := range specs {
 		log := logger.New(getLogLevel(opts.verbosity), logger.WithField("dir", spec.Dir))
 
@@ -437,12 +448,15 @@ func loadPackages(specs []*PackageSpec, opts commandOptions) error {
 			pkgOpts = append(pkgOpts, lang.PackageWithUnexportedIncluded())
 		}
 
+		pkgOpts = append(pkgOpts, lang.PackageWithDeclarationPackageLinks(opts.linkPackageSymbols, generatedPackageFiles, spec.outputFile))
+
 		pkg, err := lang.NewPackageFromBuild(log, buildPkg, pkgOpts...)
 		if err != nil {
 			return err
 		}
 
 		spec.pkg = pkg
+		generatedPackageFiles[pkg.ImportPath()] = spec.outputFile
 	}
 
 	return nil

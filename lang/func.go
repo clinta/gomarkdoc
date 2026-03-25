@@ -74,6 +74,23 @@ func (fn *Func) Signature() (string, error) {
 	return printNode(fn.doc.Decl, token.NewFileSet())
 }
 
+// LinkPackageSymbols identifies whether signature link rendering is enabled.
+func (fn *Func) LinkPackageSymbols() bool {
+	return fn.cfg.LinkPackageSymbols
+}
+
+// LinkedSignature provides an HTML code block representation of the function
+// signature with package symbol links when enabled.
+func (fn *Func) LinkedSignature() (string, error) {
+	sig, err := fn.Signature()
+	if err != nil {
+		return "", err
+	}
+
+	imports := importsForNode(fn.cfg, fn.doc.Decl)
+	return linkedCodeBlock(fn.cfg, sig, imports), nil
+}
+
 // Examples provides the list of examples from the list given on initialization
 // that pertain to the function.
 func (fn *Func) Examples() (examples []*Example) {
