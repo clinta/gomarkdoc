@@ -55,3 +55,47 @@ func TestNormalizeRemote(t *testing.T) {
 		})
 	}
 }
+
+func TestParseSourceLinkMode(t *testing.T) {
+	tests := map[string]struct {
+		raw     string
+		mode    SourceLinkMode
+		wantErr bool
+	}{
+		"default empty": {
+			raw:  "",
+			mode: SourceLinkModeRepo,
+		},
+		"repo": {
+			raw:  "repo",
+			mode: SourceLinkModeRepo,
+		},
+		"relative": {
+			raw:  "relative",
+			mode: SourceLinkModeRelative,
+		},
+		"none": {
+			raw:  "none",
+			mode: SourceLinkModeNone,
+		},
+		"invalid": {
+			raw:     "bad",
+			wantErr: true,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			is := is.New(t)
+
+			mode, err := ParseSourceLinkMode(test.raw)
+			if test.wantErr {
+				is.True(err != nil)
+				return
+			}
+
+			is.NoErr(err)
+			is.Equal(mode, test.mode)
+		})
+	}
+}

@@ -158,6 +158,71 @@ func TestGitHubFlavoredMarkdown_CodeHref_noRepo(t *testing.T) {
 	is.Equal(res, "")
 }
 
+func TestGitHubFlavoredMarkdown_CodeHref_relative(t *testing.T) {
+	is := is.New(t)
+
+	wd, err := filepath.Abs(".")
+	is.NoErr(err)
+
+	var f format.GitHubFlavoredMarkdown
+	res, err := f.CodeHref(lang.Location{
+		Start:          lang.Position{Line: 10, Col: 1},
+		End:            lang.Position{Line: 25, Col: 2},
+		Filepath:       filepath.Join(wd, "internal", "foo", "bar.go"),
+		WorkDir:        wd,
+		OutputFile:     filepath.Join(wd, "docs", "pkg", "README.md"),
+		SourceLinkMode: lang.SourceLinkModeRelative,
+	})
+	is.NoErr(err)
+	is.Equal(res, "../../internal/foo/bar.go#L10-L25")
+}
+
+func TestGitHubFlavoredMarkdown_CodeHref_relative_noOutputFileFallsBackToRepo(t *testing.T) {
+	is := is.New(t)
+
+	wd, err := filepath.Abs(".")
+	is.NoErr(err)
+
+	var f format.GitHubFlavoredMarkdown
+	res, err := f.CodeHref(lang.Location{
+		Start:          lang.Position{Line: 12, Col: 1},
+		End:            lang.Position{Line: 14, Col: 43},
+		Filepath:       filepath.Join(wd, "subdir", "file.go"),
+		WorkDir:        wd,
+		SourceLinkMode: lang.SourceLinkModeRelative,
+		Repo: &lang.Repo{
+			Remote:        "https://github.com/org/repo",
+			DefaultBranch: "main",
+			PathFromRoot:  "/",
+		},
+	})
+	is.NoErr(err)
+	is.Equal(res, "https://github.com/org/repo/blob/main/subdir/file.go#L12-L14")
+}
+
+func TestGitHubFlavoredMarkdown_CodeHref_none(t *testing.T) {
+	is := is.New(t)
+
+	wd, err := filepath.Abs(".")
+	is.NoErr(err)
+
+	var f format.GitHubFlavoredMarkdown
+	res, err := f.CodeHref(lang.Location{
+		Start:          lang.Position{Line: 12, Col: 1},
+		End:            lang.Position{Line: 14, Col: 43},
+		Filepath:       filepath.Join(wd, "subdir", "file.go"),
+		WorkDir:        wd,
+		SourceLinkMode: lang.SourceLinkModeNone,
+		Repo: &lang.Repo{
+			Remote:        "https://github.com/org/repo",
+			DefaultBranch: "main",
+			PathFromRoot:  "/",
+		},
+	})
+	is.NoErr(err)
+	is.Equal(res, "")
+}
+
 func TestGitHubFlavoredMarkdown_Link(t *testing.T) {
 	is := is.New(t)
 

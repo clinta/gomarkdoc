@@ -59,6 +59,7 @@ type commandOptions struct {
 	verbosity             int
 	includeUnexported     bool
 	linkPackageSymbols    bool
+	sourceLinkMode        string
 	packageLinks          map[string]string
 	check                 bool
 	embed                 bool
@@ -90,6 +91,7 @@ func buildCommand() *cobra.Command {
 			// Load configuration from viper
 			opts.includeUnexported = viper.GetBool("includeUnexported")
 			opts.linkPackageSymbols = viper.GetBool("linkPackageSymbols")
+			opts.sourceLinkMode = viper.GetString("sourceLinkMode")
 			opts.packageLinks = viper.GetStringMapString("packageLinks")
 			opts.output = viper.GetString("output")
 			opts.check = viper.GetBool("check")
@@ -106,6 +108,10 @@ func buildCommand() *cobra.Command {
 			opts.repository.Remote = viper.GetString("repository.url")
 			opts.repository.DefaultBranch = viper.GetString("repository.defaultBranch")
 			opts.repository.PathFromRoot = viper.GetString("repository.path")
+
+			if _, err := lang.ParseSourceLinkMode(opts.sourceLinkMode); err != nil {
+				return err
+			}
 
 			if opts.check && opts.output == "" {
 				return errors.New("gomarkdoc: check mode cannot be run without an output set")
@@ -138,6 +144,12 @@ func buildCommand() *cobra.Command {
 		"link-package-symbols",
 		false,
 		"Render package-qualified symbols in declarations/signatures as links using HTML code blocks.",
+	)
+	command.Flags().StringVar(
+		&opts.sourceLinkMode,
+		"source-link-mode",
+		string(lang.SourceLinkModeRepo),
+		"Source-definition link mode for symbol headers. Valid options: repo (default), relative, none. Relative mode falls back to repo links when output is stdout.",
 	)
 	command.Flags().StringToStringVar(
 		&opts.packageLinks,
@@ -256,6 +268,7 @@ func buildCommand() *cobra.Command {
 	// We ignore the errors here because they only happen if the specified flag doesn't exist
 	_ = viper.BindPFlag("includeUnexported", command.Flags().Lookup("include-unexported"))
 	_ = viper.BindPFlag("linkPackageSymbols", command.Flags().Lookup("link-package-symbols"))
+	_ = viper.BindPFlag("sourceLinkMode", command.Flags().Lookup("source-link-mode"))
 	_ = viper.BindPFlag("packageLinks", command.Flags().Lookup("package-links"))
 	_ = viper.BindPFlag("output", command.Flags().Lookup("output"))
 	_ = viper.BindPFlag("check", command.Flags().Lookup("check"))
@@ -487,6 +500,12 @@ func loadPackages(specs []*PackageSpec, opts commandOptions) error {
 		}
 
 		pkgOpts = append(pkgOpts, lang.PackageWithDeclarationPackageLinks(opts.linkPackageSymbols, packageLinks, generatedPackageFiles, spec.outputFile))
+
+		sourceLinkMode, err := lang.ParseSourceLinkMode(opts.sourceLinkMode)
+		if err != nil {
+			return err
+		}
+		pkgOpts = append(pkgOpts, lang.PackageWithSourceLinkMode(sourceLinkMode))
 
 		pkg, err := lang.NewPackageFromBuild(log, spec.buildPkg, pkgOpts...)
 		if err != nil {

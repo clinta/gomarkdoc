@@ -35,6 +35,7 @@ type (
 		packageLinks          map[string]string
 		generatedPackageFiles map[string]string
 		outputFile            string
+		sourceLinkMode        SourceLinkMode
 	}
 
 	// PackageOption configures one or more options for the package.
@@ -74,6 +75,9 @@ func NewPackageFromBuild(log logger.Logger, pkg *build.Package, opts ...PackageO
 	cfg.PackageLinks = options.packageLinks
 	cfg.GeneratedPackageFiles = options.generatedPackageFiles
 	cfg.OutputFile = options.outputFile
+	if options.sourceLinkMode != "" {
+		cfg.SourceLinkMode = options.sourceLinkMode
+	}
 
 	cfg.Pkg, err = getDocPkg(pkg, cfg.FileSet, options.includeUnexported)
 	if err != nil {
@@ -116,6 +120,14 @@ func PackageWithDeclarationPackageLinks(enabled bool, packageLinks map[string]st
 		opts.packageLinks = packageLinks
 		opts.generatedPackageFiles = generatedPackageFiles
 		opts.outputFile = outputFile
+		return nil
+	}
+}
+
+// PackageWithSourceLinkMode configures source-definition link rendering.
+func PackageWithSourceLinkMode(mode SourceLinkMode) PackageOption {
+	return func(opts *PackageOptions) error {
+		opts.sourceLinkMode = mode
 		return nil
 	}
 }

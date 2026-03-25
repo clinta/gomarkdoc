@@ -83,26 +83,25 @@ func (f *AzureDevOpsMarkdown) RawLocalHref(anchor string) string {
 
 // CodeHref generates an href to the provided code entry.
 func (f *AzureDevOpsMarkdown) CodeHref(loc lang.Location) (string, error) {
-	// If there's no repo, we can't compute an href
+	switch loc.SourceLinkMode {
+	case lang.SourceLinkModeNone:
+		return "", nil
+	case lang.SourceLinkModeRelative:
+		href, ok, err := relativeSourceHref(loc)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			return href, nil
+		}
+	}
+
+	// If there's no repo, we can't compute a repository href.
 	if loc.Repo == nil {
 		return "", nil
 	}
 
-	var (
-		relative string
-		err      error
-	)
-	if filepath.IsAbs(loc.Filepath) {
-		relative, err = filepath.Rel(loc.WorkDir, loc.Filepath)
-		if err != nil {
-			return "", err
-		}
-	} else {
-		relative = loc.Filepath
-	}
-
-	full := filepath.Join(loc.Repo.PathFromRoot, relative)
-	p, err := filepath.Rel(string(filepath.Separator), full)
+	p, err := sourcePathFromRepoRoot(loc)
 	if err != nil {
 		return "", err
 	}

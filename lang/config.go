@@ -24,6 +24,9 @@ import (
 )
 
 type (
+	// SourceLinkMode controls how links to source definitions are rendered.
+	SourceLinkMode string
+
 	// Config defines contextual information used to resolve documentation for
 	// a construct.
 	Config struct {
@@ -49,8 +52,10 @@ type (
 		PackageLinks map[string]string
 		// OutputFile is the output file for the current package.
 		OutputFile string
-		Pkg        *doc.Package
-		Log        logger.Logger
+		// SourceLinkMode controls source-definition link rendering.
+		SourceLinkMode SourceLinkMode
+		Pkg            *doc.Package
+		Log            logger.Logger
 	}
 
 	// Repo represents information about a repository relevant to documentation
@@ -64,11 +69,13 @@ type (
 	// Location holds information for identifying a position within a file and
 	// repository, if present.
 	Location struct {
-		Start    Position
-		End      Position
-		Filepath string
-		WorkDir  string
-		Repo     *Repo
+		Start          Position
+		End            Position
+		Filepath       string
+		WorkDir        string
+		OutputFile     string
+		SourceLinkMode SourceLinkMode
+		Repo           *Repo
 	}
 
 	// Position represents a line and column number within a file.
@@ -81,15 +88,39 @@ type (
 	ConfigOption func(c *Config) error
 )
 
+const (
+	// SourceLinkModeRepo uses repository URLs for source-definition links.
+	SourceLinkModeRepo SourceLinkMode = "repo"
+	// SourceLinkModeRelative uses file-relative links for source-definition links.
+	SourceLinkModeRelative SourceLinkMode = "relative"
+	// SourceLinkModeNone disables source-definition links.
+	SourceLinkModeNone SourceLinkMode = "none"
+)
+
+func ParseSourceLinkMode(raw string) (SourceLinkMode, error) {
+	mode := SourceLinkMode(strings.ToLower(strings.TrimSpace(raw)))
+	if mode == "" {
+		return SourceLinkModeRepo, nil
+	}
+
+	switch mode {
+	case SourceLinkModeRepo, SourceLinkModeRelative, SourceLinkModeNone:
+		return mode, nil
+	default:
+		return "", fmt.Errorf("gomarkdoc: invalid source link mode: %s", raw)
+	}
+}
+
 // NewConfig generates a Config for the provided package directory. It will
 // resolve the filepath and attempt to determine the repository containing the
 // directory. If no repository is found, the Repo field will be set to nil. An
 // error is returned if the provided directory is invalid.
 func NewConfig(log logger.Logger, workDir string, pkgDir string, opts ...ConfigOption) (*Config, error) {
 	cfg := &Config{
-		FileSet: token.NewFileSet(),
-		Level:   1,
-		Log:     log,
+		FileSet:        token.NewFileSet(),
+		Level:          1,
+		SourceLinkMode: SourceLinkModeRepo,
+		Log:            log,
 	}
 
 	for _, opt := range opts {
@@ -163,6 +194,7 @@ func (c *Config) Inc(step int) *Config {
 		GeneratedPackageFiles: c.GeneratedPackageFiles,
 		PackageLinks:          c.PackageLinks,
 		OutputFile:            c.OutputFile,
+		SourceLinkMode:        c.SourceLinkMode,
 		Pkg:                   c.Pkg,
 		Log:                   c.Log,
 	}
@@ -636,11 +668,13 @@ func NewLocation(cfg *Config, node ast.Node) Location {
 	end := cfg.FileSet.Position(node.End())
 
 	return Location{
-		Start:    Position{start.Line, start.Column},
-		End:      Position{end.Line, end.Column},
-		Filepath: start.Filename,
-		WorkDir:  cfg.WorkDir,
-		Repo:     cfg.Repo,
+		Start:          Position{start.Line, start.Column},
+		End:            Position{end.Line, end.Column},
+		Filepath:       start.Filename,
+		WorkDir:        cfg.WorkDir,
+		OutputFile:     cfg.OutputFile,
+		SourceLinkMode: cfg.SourceLinkMode,
+		Repo:           cfg.Repo,
 	}
 }
 

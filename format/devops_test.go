@@ -158,6 +158,48 @@ func TestCodeHref_noRepo(t *testing.T) {
 	is.Equal(res, "")
 }
 
+func TestCodeHref_relative(t *testing.T) {
+	is := is.New(t)
+
+	wd, err := filepath.Abs(".")
+	is.NoErr(err)
+
+	var f format.AzureDevOpsMarkdown
+	res, err := f.CodeHref(lang.Location{
+		Start:          lang.Position{Line: 10, Col: 1},
+		End:            lang.Position{Line: 25, Col: 2},
+		Filepath:       filepath.Join(wd, "internal", "foo", "bar.go"),
+		WorkDir:        wd,
+		OutputFile:     filepath.Join(wd, "docs", "pkg", "README.md"),
+		SourceLinkMode: lang.SourceLinkModeRelative,
+	})
+	is.NoErr(err)
+	is.Equal(res, "../../internal/foo/bar.go#L10-L25")
+}
+
+func TestCodeHref_none(t *testing.T) {
+	is := is.New(t)
+
+	wd, err := filepath.Abs(".")
+	is.NoErr(err)
+
+	var f format.AzureDevOpsMarkdown
+	res, err := f.CodeHref(lang.Location{
+		Start:          lang.Position{Line: 12, Col: 1},
+		End:            lang.Position{Line: 14, Col: 43},
+		Filepath:       filepath.Join(wd, "subdir", "file.go"),
+		WorkDir:        wd,
+		SourceLinkMode: lang.SourceLinkModeNone,
+		Repo: &lang.Repo{
+			Remote:        "https://dev.azure.com/org/project/_git/repo",
+			DefaultBranch: "master",
+			PathFromRoot:  "/",
+		},
+	})
+	is.NoErr(err)
+	is.Equal(res, "")
+}
+
 func TestLink(t *testing.T) {
 	is := is.New(t)
 

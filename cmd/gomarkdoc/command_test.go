@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/matryer/is"
+	"github.com/spf13/viper"
 )
 
 var wd, _ = os.Getwd()
@@ -95,6 +96,103 @@ func TestCommand_unexported(t *testing.T) {
 		"--repository.default-branch", "master",
 		"--repository.path", "/testData/",
 	})
+}
+
+func TestCommand_sourceLinkModeRelative(t *testing.T) {
+	is := is.New(t)
+
+	err := os.Chdir(filepath.Join(wd, "../../testData"))
+	is.NoErr(err)
+
+	_ = os.RemoveAll("./docs/pkg")
+
+	os.Args = []string{
+		"gomarkdoc", "./simple",
+		"-o", "./docs/pkg/README-relative-test.md",
+		"--format", "github",
+		"--source-link-mode", "relative",
+		"--repository.url", "https://github.com/princjef/gomarkdoc",
+		"--repository.default-branch", "master",
+		"--repository.path", "/testData/",
+	}
+
+	main()
+
+	data, err := os.ReadFile("./docs/pkg/README-relative-test.md")
+	is.NoErr(err)
+
+	text := string(data)
+	is.True(strings.Contains(text, "## type [Num](<../../simple/main.go#L8>)"))
+	is.True(!strings.Contains(text, "blob/master"))
+	is.True(!strings.Contains(text, "blob/main"))
+}
+
+func TestCommand_sourceLinkModeNoneFromConfig(t *testing.T) {
+	is := is.New(t)
+	viper.Reset()
+	defer viper.Reset()
+
+	err := os.Chdir(filepath.Join(wd, "../../testData"))
+	is.NoErr(err)
+
+	configPath := "./simple/.gomarkdoc-none.yml"
+	err = os.WriteFile(configPath, []byte(strings.Join([]string{
+		"output: \"{{.Dir}}/README-none-test.md\"",
+		"format: github",
+		"sourceLinkMode: none",
+		"repository:",
+		"  url: https://github.com/princjef/gomarkdoc",
+		"  defaultBranch: master",
+		"  path: /testData/",
+	}, "\n")), 0664)
+	is.NoErr(err)
+	defer os.Remove(configPath)
+
+	cleanup(t, "simple")
+
+	os.Args = []string{
+		"gomarkdoc", "./simple",
+		"--config", configPath,
+	}
+
+	main()
+
+	data, err := os.ReadFile("./simple/README-none-test.md")
+	is.NoErr(err)
+
+	text := string(data)
+	is.True(strings.Contains(text, "## type Num"))
+	is.True(!strings.Contains(text, "## type [Num](<"))
+}
+
+func TestCommand_sourceLinkModeRelative_stdoutFallsBackToRepoLinks(t *testing.T) {
+	is := is.New(t)
+
+	err := os.Chdir(filepath.Join(wd, "../../testData"))
+	is.NoErr(err)
+
+	os.Args = []string{
+		"gomarkdoc", "./simple",
+		"--format", "github",
+		"--source-link-mode", "relative",
+		"--repository.url", "https://github.com/princjef/gomarkdoc",
+		"--repository.default-branch", "master",
+		"--repository.path", "/testData/",
+	}
+
+	oldStdout := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+	defer func() { os.Stdout = oldStdout }()
+
+	main()
+	w.Close()
+
+	data, err := io.ReadAll(r)
+	is.NoErr(err)
+
+	text := string(data)
+	is.True(strings.Contains(text, "https://github.com/princjef/gomarkdoc/blob/master/testData/simple/main.go#"))
 }
 
 func TestCommand_version(t *testing.T) {
