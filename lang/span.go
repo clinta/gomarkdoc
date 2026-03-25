@@ -3,6 +3,7 @@ package lang
 import (
 	"fmt"
 	"go/doc/comment"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -83,7 +84,14 @@ func ParseSpans(cfg *Config, texts []comment.Text) []*Span {
 				break
 			}
 
-			s = append(s, NewSpan(cfg.Inc(0), LinkSpan, str, v.DefaultURL("https://pkg.go.dev/")))
+			defaultURL := v.DefaultURL("https://pkg.go.dev/")
+			versionedURL := defaultURL
+
+			if version := cfg.VersionForImportPath(v.ImportPath); version != "" {
+				versionedURL = withVersion(defaultURL, version)
+			}
+
+			s = append(s, NewSpan(cfg.Inc(0), LinkSpan, str, versionedURL))
 		case *comment.Link:
 			var b strings.Builder
 			printText(&b, v.Text...)
@@ -135,4 +143,27 @@ var whitespaceRegex = regexp.MustCompile(`\s+`)
 
 func collapseWhitespace(s string) string {
 	return string(whitespaceRegex.ReplaceAll([]byte(s), []byte(" ")))
+}
+
+func withVersion(rawURL, version string) string {
+	if version == "" {
+		return rawURL
+	}
+
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return rawURL
+	}
+
+	cleanPath := strings.TrimSuffix(parsed.Path, "/")
+	if cleanPath == "" {
+		return rawURL
+	}
+
+	if strings.Contains(cleanPath, "@") {
+		return rawURL
+	}
+
+	parsed.Path = fmt.Sprintf("%s@%s", cleanPath, version)
+	return parsed.String()
 }

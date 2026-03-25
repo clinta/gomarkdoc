@@ -1,6 +1,8 @@
 package lang
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -10,9 +12,11 @@ import (
 	"io"
 	"io/ioutil"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 
 	"github.com/go-git/go-git/v5"
@@ -30,8 +34,13 @@ type (
 		PkgDir  string
 		WorkDir string
 		Symbols map[string]Symbol
-		Pkg     *doc.Package
-		Log     logger.Logger
+		// ModuleVersions holds the selected versions for modules keyed by module
+		// import path (e.g. golang.org/x/crypto -> v0.10.0).
+		ModuleVersions map[string]string
+		// Toolchain holds the configured toolchain from go.mod if present.
+		Toolchain string
+		Pkg       *doc.Package
+		Log       logger.Logger
 	}
 
 	// Repo represents information about a repository relevant to documentation
@@ -98,6 +107,14 @@ func NewConfig(log logger.Logger, workDir string, pkgDir string, opts ...ConfigO
 
 	cfg.Files = files
 
+	moduleVersions, toolchain, err := resolveModuleVersionInfo(cfg.PkgDir)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.ModuleVersions = moduleVersions
+	cfg.Toolchain = toolchain
+
 	if cfg.Repo == nil || cfg.Repo.Remote == "" || cfg.Repo.DefaultBranch == "" || cfg.Repo.PathFromRoot == "" {
 		repo, err := getRepoForDir(log, cfg.WorkDir, cfg.PkgDir, cfg.Repo)
 		if err != nil {
@@ -123,16 +140,201 @@ func NewConfig(log logger.Logger, workDir string, pkgDir string, opts ...ConfigO
 // Inc copies the Config and increments the level by the provided step.
 func (c *Config) Inc(step int) *Config {
 	return &Config{
-		FileSet: c.FileSet,
-		Files:   c.Files,
-		Level:   c.Level + step,
-		PkgDir:  c.PkgDir,
-		WorkDir: c.WorkDir,
-		Repo:    c.Repo,
-		Symbols: c.Symbols,
-		Pkg:     c.Pkg,
-		Log:     c.Log,
+		FileSet:        c.FileSet,
+		Files:          c.Files,
+		Level:          c.Level + step,
+		PkgDir:         c.PkgDir,
+		WorkDir:        c.WorkDir,
+		Repo:           c.Repo,
+		Symbols:        c.Symbols,
+		ModuleVersions: c.ModuleVersions,
+		Toolchain:      c.Toolchain,
+		Pkg:            c.Pkg,
+		Log:            c.Log,
 	}
+}
+
+func (c *Config) VersionForImportPath(importPath string) string {
+	if isStandardImportPath(importPath) {
+		return c.Toolchain
+	}
+
+	var (
+		bestMatch   string
+		bestVersion string
+	)
+
+	for modulePath, version := range c.ModuleVersions {
+		if modulePath == "" || version == "" {
+			continue
+		}
+
+		if importPath != modulePath && !strings.HasPrefix(importPath, modulePath+"/") {
+			continue
+		}
+
+		if len(modulePath) > len(bestMatch) {
+			bestMatch = modulePath
+			bestVersion = version
+		}
+	}
+
+	return bestVersion
+}
+
+type goListModule struct {
+	Path    string
+	Version string
+	Main    bool
+}
+
+type goModEditJSON struct {
+	Toolchain string
+}
+
+func resolveModuleVersionInfo(pkgDir string) (map[string]string, string, error) {
+	if inGoRoot(pkgDir) {
+		return nil, "", nil
+	}
+
+	goModDir, ok := findGoModDir(pkgDir)
+	if !ok {
+		return nil, "", nil
+	}
+
+	moduleVersions, err := loadModuleVersions(goModDir)
+	if err != nil {
+		return nil, "", err
+	}
+
+	toolchain, err := loadToolchain(goModDir)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return moduleVersions, toolchain, nil
+}
+
+func findGoModDir(dir string) (string, bool) {
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
+	}
+
+	current := absDir
+	for {
+		if stat, err := os.Stat(filepath.Join(current, "go.mod")); err == nil && stat.Mode().IsRegular() {
+			return current, true
+		}
+
+		next := filepath.Dir(current)
+		if next == current {
+			return "", false
+		}
+
+		current = next
+	}
+}
+
+func loadModuleVersions(goModDir string) (map[string]string, error) {
+	cmd := exec.Command("go", "list", "-mod=readonly", "-m", "-json", "all")
+	cmd.Dir = goModDir
+	cmd.Env = withCleanGoFlags(os.Environ())
+
+	out, err := cmd.Output()
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return nil, fmt.Errorf("gomarkdoc: failed to resolve module versions with go list: %s", strings.TrimSpace(string(exitErr.Stderr)))
+		}
+
+		return nil, fmt.Errorf("gomarkdoc: failed to resolve module versions with go list: %w", err)
+	}
+
+	versions := make(map[string]string)
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var module goListModule
+		err := dec.Decode(&module)
+		if err == io.EOF {
+			break
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("gomarkdoc: failed to parse module metadata from go list: %w", err)
+		}
+
+		if module.Main || module.Path == "" || module.Version == "" {
+			continue
+		}
+
+		versions[module.Path] = module.Version
+	}
+
+	return versions, nil
+}
+
+func loadToolchain(goModDir string) (string, error) {
+	cmd := exec.Command("go", "mod", "edit", "-json")
+	cmd.Dir = goModDir
+	cmd.Env = withCleanGoFlags(os.Environ())
+
+	out, err := cmd.Output()
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			return "", fmt.Errorf("gomarkdoc: failed to read go.mod metadata with go mod edit: %s", strings.TrimSpace(string(exitErr.Stderr)))
+		}
+
+		return "", fmt.Errorf("gomarkdoc: failed to read go.mod metadata with go mod edit: %w", err)
+	}
+
+	var metadata goModEditJSON
+	if err := json.Unmarshal(out, &metadata); err != nil {
+		return "", fmt.Errorf("gomarkdoc: failed to parse go.mod metadata: %w", err)
+	}
+
+	return metadata.Toolchain, nil
+}
+
+func isStandardImportPath(importPath string) bool {
+	pathParts := strings.SplitN(importPath, "/", 2)
+	if len(pathParts) == 0 {
+		return false
+	}
+
+	return !strings.Contains(pathParts[0], ".")
+}
+
+func withCleanGoFlags(env []string) []string {
+	cleaned := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "GOFLAGS=") {
+			continue
+		}
+
+		cleaned = append(cleaned, kv)
+	}
+
+	return append(cleaned, "GOFLAGS=")
+}
+
+func inGoRoot(pkgDir string) bool {
+	goRoot := runtime.GOROOT()
+	if goRoot == "" {
+		return false
+	}
+
+	absPkgDir, err := filepath.Abs(pkgDir)
+	if err != nil {
+		return false
+	}
+
+	absGoRoot, err := filepath.Abs(goRoot)
+	if err != nil {
+		return false
+	}
+
+	prefix := absGoRoot + string(filepath.Separator)
+	return absPkgDir == absGoRoot || strings.HasPrefix(absPkgDir, prefix)
 }
 
 // ConfigWithRepoOverrides defines a set of manual overrides for the repository
