@@ -8,7 +8,7 @@ Package docs exercises the documentation features of golang 1.19 and above at th
 
 ### This is a heading
 
-This heading has a paragraph with a reference to the standard library [math/rand](<https://pkg.go.dev/math/rand/>) as well as a function in the file [Func](<#Func>), a type [Type](<#Type>), a type's function [Type.Func](<#Type.Func>), a non\-standard library package [golang.org/x/crypto/bcrypt.Cost](<https://pkg.go.dev/golang.org/x/crypto/bcrypt@v0.10.0#Cost>), an external link [Outside Link](<https://golang.org/doc/articles/json_and_go.html>) and a \[broken link\]. We can also place links directly like https://github.com which get turned into links.
+This heading has a paragraph with a reference to the standard library [math/rand](<https://pkg.go.dev/math/rand/>) as well as a function in the file [Func](<#Func>), a type [Type](<#Type>), a type's function [Type.Func](<#Type.Func>), a non\-standard library package [golang.org/x/crypto/bcrypt.Cost](<https://pkg.go.dev/golang.org/x/crypto/bcrypt@v0.49.0#Cost>), an external link [Outside Link](<https://golang.org/doc/articles/json_and_go.html>) and a \[broken link\]. We can also place links directly like https://github.com which get turned into links.
 
 It also has a numbered list:
 
