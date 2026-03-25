@@ -365,6 +365,42 @@ func TestCommand_linkPackageSymbols(t *testing.T) {
 	is.True(strings.Contains(text, `<a href="dep/README-github-test.md#Type">dep.Type</a>`))
 }
 
+func TestCommand_linkPackageSymbols_orderIndependent(t *testing.T) {
+	is := is.New(t)
+
+	err := os.Chdir(filepath.Join(wd, "../../testData"))
+	is.NoErr(err)
+
+	run := func(name string, paths ...string) string {
+		os.Args = []string{"gomarkdoc"}
+		os.Args = append(os.Args, paths...)
+		os.Args = append(os.Args,
+			"--link-package-symbols",
+			"-o", "{{.Dir}}/README-"+name+".md",
+			"--format", "github",
+			"--repository.url", "https://github.com/princjef/gomarkdoc",
+			"--repository.default-branch", "master",
+			"--repository.path", "/testData/",
+		)
+
+		cleanup(t, "links")
+		cleanup(t, "links/dep")
+
+		main()
+
+		data, err := os.ReadFile("./links/README-" + name + ".md")
+		is.NoErr(err)
+
+		return string(data)
+	}
+
+	forward := run("order-forward-test", "./links", "./links/dep")
+	reverse := run("order-reverse-test", "./links/dep", "./links")
+
+	is.True(strings.Contains(forward, `<a href="dep/README-order-forward-test.md#Type">dep.Type</a>`))
+	is.True(strings.Contains(reverse, `<a href="dep/README-order-reverse-test.md#Type">dep.Type</a>`))
+}
+
 func TestCompare(t *testing.T) {
 	tests := []struct {
 		b1, b2 []byte

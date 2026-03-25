@@ -32,6 +32,7 @@ type (
 		includeUnexported     bool
 		repositoryOverrides   *Repo
 		linkPackageSymbols    bool
+		packageLinks          map[string]string
 		generatedPackageFiles map[string]string
 		outputFile            string
 	}
@@ -70,6 +71,7 @@ func NewPackageFromBuild(log logger.Logger, pkg *build.Package, opts ...PackageO
 	}
 
 	cfg.LinkPackageSymbols = options.linkPackageSymbols
+	cfg.PackageLinks = options.packageLinks
 	cfg.GeneratedPackageFiles = options.generatedPackageFiles
 	cfg.OutputFile = options.outputFile
 
@@ -108,13 +110,34 @@ func PackageWithRepositoryOverrides(repo *Repo) PackageOption {
 
 // PackageWithDeclarationPackageLinks enables links in declarations and
 // signatures and configures internal package output locations.
-func PackageWithDeclarationPackageLinks(enabled bool, generatedPackageFiles map[string]string, outputFile string) PackageOption {
+func PackageWithDeclarationPackageLinks(enabled bool, packageLinks map[string]string, generatedPackageFiles map[string]string, outputFile string) PackageOption {
 	return func(opts *PackageOptions) error {
 		opts.linkPackageSymbols = enabled
+		opts.packageLinks = packageLinks
 		opts.generatedPackageFiles = generatedPackageFiles
 		opts.outputFile = outputFile
 		return nil
 	}
+}
+
+// ImportPathForBuildPackage resolves the import path used in package docs.
+func ImportPathForBuildPackage(pkg *build.Package) string {
+	if pkg == nil {
+		return ""
+	}
+
+	importPath := pkg.ImportPath
+	if pkg.ImportComment != "" {
+		importPath = pkg.ImportComment
+	}
+
+	if importPath == "." {
+		if modPath, ok := findImportPath(pkg.Dir); ok {
+			importPath = modPath
+		}
+	}
+
+	return importPath
 }
 
 // Level provides the default level that headers for the package's root
@@ -333,16 +356,5 @@ func getDocPkg(pkg *build.Package, fs *token.FileSet, includeUnexported bool) (*
 		ast.PackageExports(astPkg)
 	}
 
-	importPath := pkg.ImportPath
-	if pkg.ImportComment != "" {
-		importPath = pkg.ImportComment
-	}
-
-	if importPath == "." {
-		if modPath, ok := findImportPath(pkg.Dir); ok {
-			importPath = modPath
-		}
-	}
-
-	return doc.New(astPkg, importPath, doc.AllDecls), nil
+	return doc.New(astPkg, ImportPathForBuildPackage(pkg), doc.AllDecls), nil
 }

@@ -44,6 +44,9 @@ type (
 		// GeneratedPackageFiles maps import paths to output file paths for
 		// generated documentation.
 		GeneratedPackageFiles map[string]string
+		// PackageLinks maps import paths to markdown output files from explicit
+		// user overrides.
+		PackageLinks map[string]string
 		// OutputFile is the output file for the current package.
 		OutputFile string
 		Pkg        *doc.Package
@@ -158,6 +161,7 @@ func (c *Config) Inc(step int) *Config {
 		Toolchain:             c.Toolchain,
 		LinkPackageSymbols:    c.LinkPackageSymbols,
 		GeneratedPackageFiles: c.GeneratedPackageFiles,
+		PackageLinks:          c.PackageLinks,
 		OutputFile:            c.OutputFile,
 		Pkg:                   c.Pkg,
 		Log:                   c.Log,
@@ -198,31 +202,16 @@ func (c *Config) LinkForImportSymbol(importPath, symbol string) (string, bool) {
 		return "", false
 	}
 
-	if output, ok := c.GeneratedPackageFiles[importPath]; ok {
-		suffix := fmt.Sprintf("#%s", symbol)
+	if href, ok := c.linkForMappedImportSymbol(c.PackageLinks, importPath, symbol); ok {
+		return href, true
+	}
 
-		if output == c.OutputFile {
-			return suffix, true
-		}
+	if href, ok := c.linkForMappedImportSymbol(c.GeneratedPackageFiles, importPath, symbol); ok {
+		return href, true
+	}
 
-		if c.OutputFile == "" {
-			if output == "" {
-				return suffix, true
-			}
-
-			return output + suffix, true
-		}
-
-		if output == "" {
-			return suffix, true
-		}
-
-		rel, err := filepath.Rel(filepath.Dir(c.OutputFile), output)
-		if err != nil {
-			return "", false
-		}
-
-		return filepath.ToSlash(rel) + suffix, true
+	if isRelativeImportPath(importPath) {
+		return "", false
 	}
 
 	base := fmt.Sprintf("https://pkg.go.dev/%s", importPath)
@@ -231,6 +220,37 @@ func (c *Config) LinkForImportSymbol(importPath, symbol string) (string, bool) {
 	}
 
 	return fmt.Sprintf("%s#%s", base, symbol), true
+}
+
+func (c *Config) linkForMappedImportSymbol(mapping map[string]string, importPath, symbol string) (string, bool) {
+	if len(mapping) == 0 {
+		return "", false
+	}
+
+	output, ok := mapping[importPath]
+	if !ok || output == "" {
+		return "", false
+	}
+
+	suffix := fmt.Sprintf("#%s", symbol)
+	if c.OutputFile != "" && output == c.OutputFile {
+		return suffix, true
+	}
+
+	if c.OutputFile == "" {
+		return output + suffix, true
+	}
+
+	rel, err := filepath.Rel(filepath.Dir(c.OutputFile), output)
+	if err != nil {
+		return "", false
+	}
+
+	return filepath.ToSlash(rel) + suffix, true
+}
+
+func isRelativeImportPath(importPath string) bool {
+	return importPath == "." || importPath == ".." || strings.HasPrefix(importPath, "./") || strings.HasPrefix(importPath, "../")
 }
 
 type goListModule struct {

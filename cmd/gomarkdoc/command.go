@@ -41,6 +41,7 @@ type PackageSpec struct {
 	isLocal    bool
 	outputFile string
 	pkg        *lang.Package
+	buildPkg   *build.Package
 }
 
 type commandOptions struct {
@@ -58,6 +59,7 @@ type commandOptions struct {
 	verbosity             int
 	includeUnexported     bool
 	linkPackageSymbols    bool
+	packageLinks          map[string]string
 	check                 bool
 	embed                 bool
 	version               bool
@@ -88,6 +90,7 @@ func buildCommand() *cobra.Command {
 			// Load configuration from viper
 			opts.includeUnexported = viper.GetBool("includeUnexported")
 			opts.linkPackageSymbols = viper.GetBool("linkPackageSymbols")
+			opts.packageLinks = viper.GetStringMapString("packageLinks")
 			opts.output = viper.GetString("output")
 			opts.check = viper.GetBool("check")
 			opts.embed = viper.GetBool("embed")
@@ -135,6 +138,12 @@ func buildCommand() *cobra.Command {
 		"link-package-symbols",
 		false,
 		"Render package-qualified symbols in declarations/signatures as links using HTML code blocks.",
+	)
+	command.Flags().StringToStringVar(
+		&opts.packageLinks,
+		"package-links",
+		map[string]string{},
+		"Manual import path to markdown file mappings for package symbol links.",
 	)
 	command.Flags().StringVarP(
 		&opts.output,
@@ -247,6 +256,7 @@ func buildCommand() *cobra.Command {
 	// We ignore the errors here because they only happen if the specified flag doesn't exist
 	_ = viper.BindPFlag("includeUnexported", command.Flags().Lookup("include-unexported"))
 	_ = viper.BindPFlag("linkPackageSymbols", command.Flags().Lookup("link-package-symbols"))
+	_ = viper.BindPFlag("packageLinks", command.Flags().Lookup("package-links"))
 	_ = viper.BindPFlag("output", command.Flags().Lookup("output"))
 	_ = viper.BindPFlag("check", command.Flags().Lookup("check"))
 	_ = viper.BindPFlag("embed", command.Flags().Lookup("embed"))
@@ -426,6 +436,17 @@ func resolveFooter(opts commandOptions) (string, error) {
 
 func loadPackages(specs []*PackageSpec, opts commandOptions) error {
 	generatedPackageFiles := map[string]string{}
+	packageLinks := map[string]string{}
+
+	for importPath, outputFile := range opts.packageLinks {
+		if importPath == "" || outputFile == "" {
+			continue
+		}
+
+		clean := filepath.Clean(outputFile)
+		generatedPackageFiles[importPath] = clean
+		packageLinks[importPath] = clean
+	}
 
 	for _, spec := range specs {
 		log := logger.New(getLogLevel(opts.verbosity), logger.WithField("dir", spec.Dir))
@@ -441,6 +462,23 @@ func loadPackages(specs []*PackageSpec, opts commandOptions) error {
 			return err
 		}
 
+		spec.buildPkg = buildPkg
+
+		importPath := lang.ImportPathForBuildPackage(buildPkg)
+		if importPath != "" {
+			if _, ok := generatedPackageFiles[importPath]; !ok {
+				generatedPackageFiles[importPath] = spec.outputFile
+			}
+		}
+	}
+
+	for _, spec := range specs {
+		if spec.buildPkg == nil {
+			continue
+		}
+
+		log := logger.New(getLogLevel(opts.verbosity), logger.WithField("dir", spec.Dir))
+
 		var pkgOpts []lang.PackageOption
 		pkgOpts = append(pkgOpts, lang.PackageWithRepositoryOverrides(&opts.repository))
 
@@ -448,15 +486,14 @@ func loadPackages(specs []*PackageSpec, opts commandOptions) error {
 			pkgOpts = append(pkgOpts, lang.PackageWithUnexportedIncluded())
 		}
 
-		pkgOpts = append(pkgOpts, lang.PackageWithDeclarationPackageLinks(opts.linkPackageSymbols, generatedPackageFiles, spec.outputFile))
+		pkgOpts = append(pkgOpts, lang.PackageWithDeclarationPackageLinks(opts.linkPackageSymbols, packageLinks, generatedPackageFiles, spec.outputFile))
 
-		pkg, err := lang.NewPackageFromBuild(log, buildPkg, pkgOpts...)
+		pkg, err := lang.NewPackageFromBuild(log, spec.buildPkg, pkgOpts...)
 		if err != nil {
 			return err
 		}
 
 		spec.pkg = pkg
-		generatedPackageFiles[pkg.ImportPath()] = spec.outputFile
 	}
 
 	return nil

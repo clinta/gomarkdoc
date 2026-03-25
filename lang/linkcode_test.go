@@ -32,6 +32,63 @@ func TestConfig_LinkForImportSymbol_internalRelative(t *testing.T) {
 	is.Equal(href, "inner/README.md#Child")
 }
 
+func TestConfig_LinkForImportSymbol_sameFile(t *testing.T) {
+	is := is.New(t)
+
+	cfg := &Config{
+		GeneratedPackageFiles: map[string]string{
+			"github.com/princjef/gomarkdoc/testData/links": "links/README.md",
+		},
+		OutputFile: "links/README.md",
+	}
+
+	href, ok := cfg.LinkForImportSymbol("github.com/princjef/gomarkdoc/testData/links", "Thing")
+	is.True(ok)
+	is.Equal(href, "#Thing")
+}
+
+func TestConfig_LinkForImportSymbol_packageLinksOverride(t *testing.T) {
+	is := is.New(t)
+
+	cfg := &Config{
+		PackageLinks: map[string]string{
+			"github.com/princjef/gomarkdoc/testData/links/dep": "docs/dep/README.md",
+		},
+		GeneratedPackageFiles: map[string]string{
+			"github.com/princjef/gomarkdoc/testData/links/dep": "links/dep/README.md",
+		},
+		OutputFile: "links/README.md",
+	}
+
+	href, ok := cfg.LinkForImportSymbol("github.com/princjef/gomarkdoc/testData/links/dep", "Type")
+	is.True(ok)
+	is.Equal(href, "../docs/dep/README.md#Type")
+}
+
+func TestConfig_LinkForImportSymbol_missingMappingFallback(t *testing.T) {
+	is := is.New(t)
+
+	cfg := &Config{
+		GeneratedPackageFiles: map[string]string{
+			"github.com/princjef/gomarkdoc/testData/links/dep": "",
+		},
+	}
+
+	href, ok := cfg.LinkForImportSymbol("github.com/princjef/gomarkdoc/testData/links/dep", "Type")
+	is.True(ok)
+	is.Equal(href, "https://pkg.go.dev/github.com/princjef/gomarkdoc/testData/links/dep#Type")
+}
+
+func TestConfig_LinkForImportSymbol_unresolvedRelativeImport(t *testing.T) {
+	is := is.New(t)
+
+	cfg := &Config{}
+
+	href, ok := cfg.LinkForImportSymbol("./dep", "Type")
+	is.True(!ok)
+	is.Equal(href, "")
+}
+
 func TestLinkCodeReferences(t *testing.T) {
 	is := is.New(t)
 
